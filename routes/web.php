@@ -3,22 +3,46 @@
 use App\Http\Controllers\PacienteController;
 use App\Http\Controllers\PersonalMedicoController;
 use App\Http\Controllers\SesionController;
+use App\Http\Controllers\UsuarioController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('inicio');
-})->name('inicio');
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [SesionController::class, 'create'])
+        ->name('login');
+    Route::post('/login', [SesionController::class, 'store'])
+        ->middleware('throttle:5,1')
+        ->name('login.store');
+});
 
-Route::resource('pacientes', PacienteController::class);
+Route::middleware('auth')->group(function () {
+    Route::get('/', fn () => view('inicio'))->name('inicio');
+    Route::post('/logout', [SesionController::class, 'destroy'])
+        ->name('logout');
 
-Route::resource('personal-medico', PersonalMedicoController::class)
-    ->parameters(['personal-medico' => 'personalMedico'])
-    ->except(['destroy']);
+    // Solo administrador
+    Route::middleware('rol:administrador')->group(function () {
+        Route::resource('pacientes', PacienteController::class)
+            ->only(['destroy']);
 
-Route::patch('personal-medico/{personalMedico}/estado',
-    [PersonalMedicoController::class, 'cambiarEstado'])
-    ->name('personal-medico.estado');
+        Route::resource('personal-medico', PersonalMedicoController::class)
+            ->parameters(['personal-medico' => 'personalMedico'])
+            ->except(['destroy']);
+        Route::patch('personal-medico/{personalMedico}/estado',
+            [PersonalMedicoController::class, 'cambiarEstado'])
+            ->name('personal-medico.estado');
 
-Route::get('/login', [SesionController::class, 'create'])->name('login');
-Route::post('/login', [SesionController::class, 'store'])->name('login.store');
-Route::post('/logout', [SesionController::class, 'destroy'])->name('logout');
+        Route::resource('usuarios', UsuarioController::class)
+            ->parameters(['usuarios' => 'usuario'])
+            ->except(['show']);
+    });
+
+    // Administrador y recepción
+    Route::middleware('rol:administrador,recepcion')->group(function () {
+        Route::resource('pacientes', PacienteController::class)
+            ->only(['create', 'store', 'edit', 'update']);
+    });
+
+    // Cualquier usuario con sesión (va al final)
+    Route::resource('pacientes', PacienteController::class)
+        ->only(['index', 'show']);
+});
